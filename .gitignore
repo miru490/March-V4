@@ -49,3 +49,5 @@ restored.json
 creation-receipt.json
 creating.id
 creating.json
+*.dpapi
+.api-settings*.tmp

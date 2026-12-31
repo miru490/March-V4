@@ -67,7 +67,7 @@ def select(host, turn, query, limits, step):
         return {
             "system": "三月",
             "actor": actor,
-            "model_label": GPT_MODEL if not authority.synthetic(db) else "本地合成传输",
+            "model_label": getattr(host,"active_model",GPT_MODEL) if not authority.synthetic(db) else "本地合成传输",
             "entry": row["entry"],
             "protocol": PROTOCOL,
             "offline": authority.synthetic(db),

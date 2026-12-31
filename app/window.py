@@ -5,8 +5,8 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from desk import *
-from connector import configured
-from release import GPT_MODEL, DS_MODEL
+import api_settings
+from api_page import PAGE as API_PAGE, ApiPage, source_summary, route_summary
 FONT='Microsoft YaHei UI'
 PAPER='#fffefa';INK='#193c38';SEA='#17685b';DARK='#133f39';BG='#f2f3ec';MUTED='#546a64';LINE='#dde6dd';SOFT='#e4f1e9';WARM='#ffe5ba';RUST='#994627'
 def frame(p,bg=PAPER,**kw):return tk.Frame(p,bg=bg,**kw)
@@ -28,9 +28,11 @@ def edits(p,n):
     return w
 
 class Home:
-    names=['开始','三月','初始信','材料与授权','费用与供应','运行与维护','备份与找回','启用确认']
+    names=['开始','三月','初始信',API_PAGE,'材料与授权','费用与供应','运行与维护','备份与找回','启用确认']
     def __init__(self,root,sandbox=None):
         self.root=root;self.lab=sandbox is not None
+        self.api_page=None
+        if self.lab:self.names=[name for name in self.names if name!=API_PAGE]
         self.mode='synthetic' if self.lab else 'live'
         self.base=registry(sandbox)
         self.folder=find(self.base)
@@ -50,9 +52,9 @@ class Home:
         label(top,'三月',24,PAPER,bold=True).pack(side='left')
         label(top,'V4',13,'#94c9b7').pack(side='left',padx=8,pady=(8,0))
         for i,k in enumerate(self.names):
-            if i in [3,7]:frame(left,'#336158',height=1).pack(fill='x',padx=20,pady=11)
+            if i==3 or k=='启用确认':frame(left,'#336158',height=1).pack(fill='x',padx=20,pady=9)
             bt=btn(left,k,lambda t=k:self.go(t),DARK,'#d1e5dc')
-            bt.configure(anchor='w',padx=17,pady=11)
+            bt.configure(anchor='w',padx=17,pady=11 if self.lab else 9)
             bt.pack(fill='x',padx=12,pady=1);self.nav[k]=bt
         self.stopbtn=btn(left,'立即停派',self.pause,'#f8d3ba','#733a26')
         self.stopbtn.pack(side='bottom',fill='x',padx=15,pady=(4,18))
@@ -114,7 +116,15 @@ class Home:
         self.s=config(self.folder);self.statevars()
         self.go(self.selected)
         self.notify('已载入最新设置。未发布的信件草稿仍保留，请重新核对授权。')
-    def go(self,name):
+    def go(self,name,*,force=False):
+        if name not in self.names:return
+        if self.api_page is not None:
+            if name==API_PAGE and not force:return
+            if not force and self.api_page.dirty() and not messagebox.askyesno(
+                    '离开模型配置','离开会清空两条通道尚未保存的输入。仍要离开？',parent=self.root,default='no'):
+                return
+            self.api_page.close()
+            self.api_page=None
         if self.selected=='初始信':self.letter_text=self.memo.get('1.0','end-1c')
         if self.selected=='三月' and getattr(self,'edit',None) and self.edit.winfo_exists():self.chat_text=self.edit.get('1.0','end-1c')
         self.selected=name;self.notify('')
@@ -123,7 +133,12 @@ class Home:
         self.title.configure(text=name)
         if self.folder and name=='运行与维护':self.chat_button.pack(side='right',padx=10)
         else:self.chat_button.pack_forget()
-        [self.start,self.chat,self.letter,self.material,self.money,self.ops,self.recovery,self.review][self.names.index(name)]()
+        if name==API_PAGE:
+            self.api_page=ApiPage(self,sys.modules[__name__])
+        else:
+            pages={'开始':self.start,'三月':self.chat,'初始信':self.letter,'材料与授权':self.material,
+                   '费用与供应':self.money,'运行与维护':self.ops,'备份与找回':self.recovery,'启用确认':self.review}
+            pages[name]()
         self.update_ui()
     def footer(self):
         f=frame(self.body);f.pack(side='bottom',fill='x',pady=(9,0));return f
@@ -152,9 +167,12 @@ class Home:
             tk.Radiobutton(r,text=word,tristatevalue='none',value=k,variable=self.v['background'],font=(FONT,-14),bg=PAPER,fg=INK).pack(side='left',padx=(0,15))
         para(p,'电脑休眠或服务关闭时不派发。再次启动按原账处理过期时点，不补造经历。',13)
         line(p)
-        if self.lab:s='离线演示使用固定回复，不连接模型服务。'
-        else:s='本机凭据配置    '+ '      '.join(k+'  '+('已配置' if configured(k) else '未配置') for k in ('GPT','DS'))
-        para(p,s,14,SEA,True)
+        if self.lab:para(p,'离线演示使用固定回复，不连接模型服务。',14,SEA,True)
+        else:
+            row=frame(p);row.pack(fill='x')
+            self.api_button=btn(row,API_PAGE,lambda:self.go(API_PAGE),SOFT,SEA)
+            self.api_button.pack(side='right')
+            label(row,source_summary(),14,SEA,bold=True,wraplength=464).pack(side='left')
         para(p,'工作库存原件、查询、动作与账目。历史归档只记精选元数据，归档异常会提示。备份另做，可能留有明文。初始信可空白。',13)
         f=self.footer()
         if self.folder:
@@ -280,13 +298,23 @@ class Home:
         para(p,'离线演示 · 本地运行' if self.lab else '尚未启用 · 请自行确认是否启用',18,SEA,True)
         for k,title in [('path','档案'),('backup','备份')]:para(p,title+'    '+(v[k].get() or '尚未选择'),13)
         para(p,'A 首次从收件入口起步，B 首次从过程入口起步。两人独立到场，可等待、暂停或自约。',14,INK)
-        para(p,f'主模型 {GPT_MODEL} · 主模型处理各自心跳、本人记录和获准内容。可选 {DS_MODEL} 仅处理明确问题。store=false 不表示服务端零留存。',13)
+        self.review_revision=None
+        if self.lab:
+            para(p,'本机固定回复，不连接模型服务。',13)
+        else:
+            try:
+                state=api_settings.snapshot()
+                self.review_revision=state['revision']
+                para(p,route_summary(state),13,INK,True,pad=2)
+            except (OSError,ValueError):
+                para(p,'本机 API 配置无法读取，请先进入「模型与 API 配置」核对。',13,RUST,True)
+            para(p,'主路接收各自的心跳、本人记录与获准内容，工具只接收独立问题。请核对接收方和服务端留存规则。',13,pad=2)
         para(p,('初始信     随建档发布第 1 版' if self.letter_text else '初始信     尚未提供')+('     私聊已授权 A' if v['chat'].get() else '     私聊关闭'),14,SEA)
         para(p,'初始信处理    '+('、'.join(a for a in 'AB' if v['letter'+a].get()) or '未授权')+'    随附读物    '+('允许按需处理' if v['library'].get() else '未授权'),13)
         para(p,('每日' if v['cycle'].get()=='day' else '每月')+'上限    GPT '+(v['GPTlimit'].get().strip() or '未填')+' USD     DeepSeek '+(v['DSlimit'].get().strip() or '0')+' CNY',15,INK,True)
         para(p,'关窗后 '+(v['background'].get() or '未选择')+'。DeepSeek 额度大于零时允许双方自主咨询。',13)
         para(p,'确认只建档。还需在运行页明确继续，之后可能付费。可随时点左下角立即停派。',13,RUST)
-        box(p,v['accepted'],'我确认档案位置、首次机会、资料范围、费用和关窗选择').pack(anchor='w',pady=5)
+        box(p,v['accepted'],'我确认档案位置、首次机会、资料范围、服务地址、费用和关窗选择').pack(anchor='w',pady=5)
         expected='合成验收' if self.lab else '启用正式生活'
         para(p,'输入「'+expected+'」后才能建立，离开本页可返回修改。',13)
         entry(p,v['confirm'],28).pack(anchor='w',ipady=5)
@@ -294,6 +322,9 @@ class Home:
         btn(f,'返回修改',lambda:self.go('开始'),BG,INK).pack(side='left')
         self.create=btn(f,'确认建立合成档案' if self.lab else '确认建立正式档案',self.enable);self.create.pack(side='right')
     def enable(self):
+        if not self.lab:
+            require(self.review_revision and self.review_revision==api_settings.snapshot()['revision'],
+                    'API 配置无法读取或已更改。请核对后重新进入「启用确认」。')
         letterguard.precheck(self.letter_text)
         s=self.read_inputs()
         require(not self.letter_text or (bool(self.letter_text.strip()) and len(self.letter_text)<=6000 and len(self.letter_text.encode())<=18000),'请核对初始信长度')
@@ -347,8 +378,14 @@ class Home:
         self.notify(provider+(' 错误标志已解除，仍保持停派。' if changed else ' 没有需要解除的错误。'))
         self.update_ui()
     def restart(self):
-        if not self.lab and not messagebox.askyesno('确认继续','允许当前两人按各自资格开始或继续，可能产生真实费用。确认继续？',parent=self.root):return
-        resume(self.folder);self.notify('已登记允许派发。没有机会时保持安静。');self.update_ui()
+        if not self.lab:
+            state=api_settings.snapshot()
+            prompt=route_summary(state,full=True)+'\n\n主路将接收获准的上下文。可选工具仅在已授权时接收独立问题。请核对服务地址及计价。继续派发可能产生真实费用。确认继续？'
+            if not messagebox.askyesno('确认继续',prompt,parent=self.root,default='no'):return
+            resume(self.folder,api_revision=state['revision'])
+        else:
+            resume(self.folder)
+        self.notify('已登记允许派发。没有机会时保持安静。');self.update_ui()
     def pending(self):
         with closing(open_existing(self.folder/'working.db',readonly=True)) as c:
             rows=allrows(c,"select * from calls05 where hold>0 or stage in ('rejected','blocked','unknown','sent','answered') order by stamp desc")
@@ -426,6 +463,9 @@ class Home:
         self.brand.configure(text='离线演示 · 不付费' if self.lab else '正式运行可能计费' if self.folder else '尚未建立正式身份')
         self.stopbtn.configure(state='normal' if self.folder else 'disabled')
         if not self.folder:return
+        if self.api_page is not None:
+            blocked=bool(v['active'] or not v['stopped'])
+            if self.api_page.blocked!=blocked:self.api_page.set_blocked(blocked)
         if self.selected=='三月':
             messages=localmail.chat(self.folder,'A',with_status=True)
             if messages!=self.hist:
@@ -470,6 +510,7 @@ class Home:
     def leave(self):
         if self.folder and not config(self.folder)['background'] and not readlife_from(self.folder)['stopped']:
             control(self.folder,'stop' if self.lab else 'pause')
+        if self.api_page is not None:self.api_page.close()
         if self._refresh_job is not None:
             self.root.after_cancel(self._refresh_job)
             self._refresh_job=None

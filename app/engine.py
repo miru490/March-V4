@@ -2,6 +2,7 @@
 from archive05 import *
 from channels import dsbody,validate as valid_body,parse,ConfirmedUnsent
 from march4 import session
+from release import GPT_MODEL, DS_MODEL
 import math,r1
 def meta(c,k):return c.execute('select * from wire05 where req=?',(k,)).fetchone()
 def record(c,k,p):return c.execute('select * from calls05 where req=? and provider=?',(k,p)).fetchone()
@@ -63,13 +64,19 @@ class Loop:
         try:
             self.profile=mutable(d)
             self.live=self.profile['mode']=='live'
+            self.models={'GPT':GPT_MODEL,'DS':DS_MODEL}
+            self.routes=None
             require(transport.mode==self.profile['mode'],'档案与传输不匹配')
             if self.live:
                 from connector import Direct
+                import api_settings
                 require(type(transport) is Direct and probe is None and clock is None,'正式传输不可替代')
+                self.routes=api_settings.snapshot()
+                self.models={p:self.routes[p]['model'] for p in ('GPT','DS')}
             self.tx=transport;self.clock=clock;self.probe=probe
             self.h=Host(d/'working.db',create=False,clock=self.now)
             self.c=c=self.h.db;self.h.release_loop=self
+            self.h.active_model=self.models['GPT']
             require(readlife(c)['uid']==self.profile['uid'] and readlife(c)['mode']==self.profile['mode'],'身份不符')
             au.filter_views(c)
             self.s=Session(self.h,Limits(**LIMITS))
@@ -106,7 +113,7 @@ class Loop:
         hint=' 当前机会与提醒 '+canonical(q)+'。材料目录只含本身份获准交给主模型处理的版本。'
         limits=json.loads(c.execute("select limits from session_turn where turn=?",(t,)).fetchone()[0])
         own=tempo.current(c,a)
-        options=dict(CFG['options'],max_output_tokens=own['gpt_output'],reasoning=dict(effort=own['effort']))
+        options=dict(CFG['options'],model=self.models['GPT'],max_output_tokens=own['gpt_output'],reasoning=dict(effort=own['effort']))
         if n==1:
             hint+=resources.hint(c,a,time.time())
             hint+=f" 本人本轮上限 {limits['turn_ms']//1000} 秒。推理 {own['effort']}，最多输出 {own['gpt_output']} tokens。"
@@ -127,7 +134,7 @@ class Loop:
         history=json.loads(prev['request'])['input']+[dict(role='assistant',content=prev['answer'])]
         limits=json.loads(c.execute('select limits from session_turn where turn=?',(t,)).fetchone()[0])
         own=tempo.current(c,a)
-        options=dict(CFG['options'],max_output_tokens=own['gpt_output'],reasoning=dict(effort=own['effort']))
+        options=dict(CFG['options'],model=self.models['GPT'],max_output_tokens=own['gpt_output'],reasoning=dict(effort=own['effort']))
         source='DeepSeek 本地替身' if au.synthetic(c) else 'DeepSeek'
         result=dict(status='OK',source=source,kind='untrusted_data',text='')
         raw=wire.encode(dict(observation=dict(tool=cap.TOOL,result=result)))
@@ -161,10 +168,16 @@ class Loop:
         return True
     def next_call(self,k,p,body,deadline):
         c=self.c;w=meta(c,k);a=w['actor'];op=w['turn']
-        valid_body(p,body)
+        valid_body(p,body,model=self.models[p])
+        route=None
         if self.live:
-            from connector import configured
-            if not configured(p):
+            import api_settings
+            from api_transport import route_id
+            route=route_id(self.routes,p)
+            current=api_settings.snapshot()
+            if route_id(current,p)!=route:
+                raise ValueError('本地 API 配置已更改，后台暂停。请安全停止后重新核对。')
+            if current[p]['source']=='none':
                 with write(c):
                     c.execute('insert or replace into circuits values(?,?)',(p,'缺少凭据'))
                     au.audit(c,'circuit',a,k,{'provider':p,'reason':'缺少凭据'})
@@ -199,7 +212,7 @@ class Loop:
                 c.execute("""insert into calls05 values(?,?,?,?,?,'held',?,?,NULL,0,?,?,?,?,?,NULL,NULL)""",
                     (eid,p,a,op,k,sig,body,bounds,time.time(),period(au.settings(c),time.time()),b['currency'],canonical(b)))
             generation=1+c.execute("select count(*) from audit05 where kind='reserved' and ref=?",(eid,)).fetchone()[0]
-            au.audit(c,'reserved',a,eid,dict(req=k,provider=p,deadline=deadline,hold=bounds,fingerprint=sig,generation=generation,return_hold=reserve,gpt_plan=price_plan))
+            au.audit(c,'reserved',a,eid,dict(req=k,provider=p,deadline=deadline,hold=bounds,fingerprint=sig,generation=generation,return_hold=reserve,gpt_plan=price_plan,route=route))
         self.point('reserved',k)
         with write(c):
             call=record(c,k,p)
@@ -224,7 +237,7 @@ class Loop:
         self.point('sent',k)
         try:
             http,raw=self.tx.exchange(p,body,eid,deadline)
-            result=parse(p,raw,http,json.loads(body)['max_output_tokens' if p=='GPT' else 'max_tokens'])
+            result=parse(p,raw,http,json.loads(body)['max_output_tokens' if p=='GPT' else 'max_tokens'],model=self.models[p])
         except ConfirmedUnsent as exc:
             from connector import confirmed
             if len(exc.args)==1 and confirmed(self.d,eid,body,exc.args[0]):
@@ -321,7 +334,7 @@ class Loop:
                 elif x and x['stage'] in ('unknown','sent','rejected'):cap.finish(self.h,k,'REFUSED' if x['stage']=='rejected' else 'UNCONFIRMED',None,x['id'])
                 else:
                     deadline=c.execute('select deadline from session_turn where turn=?',(t,)).fetchone()[0]
-                    stage=self.next_call(k,'DS',dsbody(z['question'],tempo.current(c,actor)['ds_output']),min(millis()+120000,(deadline+millis())//2))
+                    stage=self.next_call(k,'DS',dsbody(z['question'],tempo.current(c,actor)['ds_output'],model=self.models['DS']),min(millis()+120000,(deadline+millis())//2))
                     if stage=='answered':return self.finish_call(record(c,k,'DS'))
                     if stage=='paused':return False
                     call=record(c,k,'DS')

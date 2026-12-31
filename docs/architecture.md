@@ -7,6 +7,9 @@
 | 文件 | 作用 |
 | --- | --- |
 | [window.py](../app/window.py) | Tk 桌面窗口。选择运行模式、管理授权、投递和查看回信 |
+| [api_page.py](../app/api_page.py) · [api_client.py](../app/api_client.py) | 两个通道的编辑、保存和异步测试，启停操作与配置写入互斥 |
+| [api_settings.py](../app/api_settings.py) | 当前用户的加密配置、地址绑定及版本核对 |
+| [api_probe.py](../app/api_probe.py) · [api_transport.py](../app/api_transport.py) | 单次模型列表请求与共用 HTTPS 连接逻辑 |
 | [desk.py](../app/desk.py) | 启停、服务独占锁、启动确认、运行面板和归档核查 |
 | [engine.py](../app/engine.py) | 检查到场资格、组包、预留、派送和提交结果 |
 | [connector.py](../app/connector.py) | 正式模式的单次 HTTPS 请求进程。核对原号、额度、权限和时限后才提交 |
@@ -14,6 +17,8 @@
 | [release.py](../app/release.py) | 本版的存储空间、模型标识和档案类型约束 |
 
 窗口和后台可以分别存在。使用「明确继续派发」时，窗口会确认后台取得服务锁和进程登记，才允许其继续。正式模式在独立的连接器进程中调用外部服务，宿主进程禁用直接网络访问。
+
+正式服务启动时读取配置摘要。组包和回执核对使用同一模型标识，预留记录绑定通道、配置版本和目标。请求进程在提交前复核目标。探测进程只接收本次配置测试所需的字段，通过标准输入获取临时密钥，不读取生活档案。
 
 ## 一次访客通信
 
@@ -47,13 +52,13 @@
 ```powershell
 python -I -B -S -X utf8 tools/core_manifest.py --update
 python -I -B -S -X utf8 tools/core_manifest.py
-python -I -B -S -X utf8 tests/test_runtime.py
+python -I -B -S -X utf8 -m unittest discover -s tests -v
 ```
 
 一起审阅并提交核心代码、清单和 `bridge.py` 的对应变更。保留根目录内的 `.gitattributes`，以免跨平台检出改变字节。程序启动时不会自动重写清单。
 
 ## 数据与测试
 
-[离线测试](../tests/test_runtime.py) 使用独立临时目录和新生成的合成身份。测试样例不依赖既往对话、实验记录或已安装的其他程序。演示适配器仅访问传给它的公开帧。
+[离线测试](../tests/) 使用独立临时目录和新生成的合成身份。测试样例不依赖既往对话、实验记录或已安装的其他程序。演示适配器仅访问传给它的公开帧。
 
 如需修改会影响持久化的协议或数据结构，请对版本绑定和迁移方式做明确设计。不要通过改写档案标识来让不同版本接管同一目录。

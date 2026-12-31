@@ -5,20 +5,21 @@ class ConfirmedUnsent(Exception):
     """The owning connector process durably closed its pre-POST attempt."""
 def encode(d):return json.dumps(d,ensure_ascii=False,sort_keys=True,allow_nan=False,separators=(',',':')).encode()
 def fingerprint(b):return hashlib.sha256(b).hexdigest()
-def dsbody(question,maximum=1024):
-    return encode(dict(model=D,messages=[dict(role='user',content=question)],stream=False,thinking=dict(type='disabled'),max_tokens=maximum))
-def validate(provider,b):
+def dsbody(question,maximum=1024,*,model=D):
+    return encode(dict(model=model,messages=[dict(role='user',content=question)],stream=False,thinking=dict(type='disabled'),max_tokens=maximum))
+def validate(provider,b,*,model=None):
+    if model is None:model=G if provider=='GPT' else D
     x=json.loads(b)
     if provider=='GPT':
         assert set(x)=={'model','input','stream','store','reasoning','max_output_tokens'}
-        assert x['model']==G and x['store'] is False and x['stream'] is False and set(x['reasoning'])=={'effort'} and x['reasoning']['effort'] in ('low','medium','high','xhigh','max') and type(x['max_output_tokens']) is int and 256<=x['max_output_tokens']<=2048
+        assert x['model']==model and x['store'] is False and x['stream'] is False and set(x['reasoning'])=={'effort'} and x['reasoning']['effort'] in ('low','medium','high','xhigh','max') and type(x['max_output_tokens']) is int and 256<=x['max_output_tokens']<=2048
         m=x['input']
         assert 2<=len(m)<=64 and [y['role'] for y in m]==['system']+['user','assistant']*(len(m)//2-1)+['user']
         assert all(set(y)=={'role','content'} and type(y['content'])==str for y in m)
     else:
-        assert provider=='DS' and type(x['max_tokens']) is int and 128<=x['max_tokens']<=1024 and b==dsbody(x['messages'][0]['content'],x['max_tokens']) and 0<len(x['messages'][0]['content'].encode())<=1200
+        assert provider=='DS' and type(x['max_tokens']) is int and 128<=x['max_tokens']<=1024 and b==dsbody(x['messages'][0]['content'],x['max_tokens'],model=model) and 0<len(x['messages'][0]['content'].encode())<=1200
     assert __debug__ and encode(x)==b
-def parse(provider,raw,http,maximum=None):
+def parse(provider,raw,http,maximum=None,*,model=None):
     """A conclusively metered terminal response may contain no usable action."""
     def fail(msg):return dict(state=msg,http=http)
     if http!=200:return fail({401:'auth',403:'forbidden',402:'credit',429:'rate'}.get(http,'http_error'))
@@ -29,7 +30,8 @@ def parse(provider,raw,http,maximum=None):
             return d
         def reject_constant(_):raise ValueError()
         x=json.loads(raw,object_pairs_hook=unique,parse_constant=reject_constant)
-        if provider not in ('GPT','DS') or x['model']!=(G if provider=='GPT' else D):return fail('wrong_model')
+        if model is None:model=G if provider=='GPT' else D
+        if provider not in ('GPT','DS') or x['model']!=model:return fail('wrong_model')
         if not isinstance(x['id'],str) or not x['id'].strip() or x.get('error') is not None:return fail('service_error')
         u=x['usage'];why=None;text=None
         high=2048 if provider=='GPT' else 1024

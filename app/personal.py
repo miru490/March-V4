@@ -85,10 +85,10 @@ def validate(q):
 def action(a):
     OPS[a['op']].validate_action(a)
 
-def helpdesk(c,t):
+def helpdesk(c,t,model=GPT_MODEL):
     import authority
     a=t['actor']
-    result=dict(model=GPT_MODEL,route='禁网合成' if authority.synthetic(c) else '获准输入由本人上下文交给 OpenAI。store=false 不等于服务商不留存。',
+    result=dict(model=model,route='禁网合成' if authority.synthetic(c) else '获准输入交给本机配置的主模型服务。store=false 不等于服务商不留存。',
         entry='入口只说明可选做法。拒用时仍可查材料、记事、约时、等待或暂停。',
         access={'catalog':'含获准标题，可能把同轮输出与整页来源关联。segment 用原键、版本。','shelf':'先只列无正文无标题的中性卡号，再用 card 单独看一个标题。只读这一版时仅依赖该项。','records':'查本人办理结果。失权条目只留状态。','repair':'核个人区显示与权限。受限时保留原件，不可整写。已投影可用 project 的 keys=null 回到下一次完整心跳。'},
         visible=dict(external_titles=c.execute("select count(*) from hr_versions where actor=? and owner<>?",(a,a)).fetchone()[0],private_mail='访客会话仅 A' if a=='A' else '无日常访客入口'),
@@ -126,7 +126,7 @@ def receipts(c,t,q):
         where t.actor=? and t.op<>? and t.phase in ('invalid','late','applied') order by t.rowid desc limit 8""",(a,t['op']))])
 def read(h,t,q):
     n=q['lookup'];c=h.db
-    if n=='desk_help':return helpdesk(c,t)
+    if n=='desk_help':return helpdesk(c,t,getattr(h,'active_model',GPT_MODEL))
     if n=='shelf':return library(c,t,q)
     if n=='records':return receipts(c,t,q)
     for ext in EXTENSIONS:

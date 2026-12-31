@@ -103,12 +103,14 @@ def panel(d):
             usage={p:[usage(c,p,a,now) for a in ('','A','B')] for p in ('GPT','DS')},pending=pending(c),circuits=allrows(c,"select * from circuits"),
             units=__import__('march4.ledger',fromlist=['Ledger']).Ledger(c).summary(),archive=archive.status(c),
             archive_log=allrows(c,'select * from archive05 order by id desc limit 1'))
-def resume(d,*,guard=None,local_corrections=True):
+def resume(d,*,guard=None,local_corrections=True,api_revision=None):
     info=mutable(d)
     with exclusive(d/'start.lock'):
         if info['mode']=='live':
-            from connector import configured
-            require(configured('GPT'),'GPT 凭据未配置。没有派发。')
+            import api_settings
+            api=api_settings.snapshot()
+            require(api_revision is None or api_revision==api['revision'],'API 配置已更改，请重新核对接收方。')
+            require(api['GPT']['source']!='none','请先在「模型与 API 配置」中设置 GPT 密钥。没有派发。')
         with closing(open_existing(d/'working.db',readonly=True)) as c:
             c.execute('begin')
             v=readlife(c);prior=_admin(c)
@@ -120,6 +122,8 @@ def resume(d,*,guard=None,local_corrections=True):
         def admitted(c,l):
             require(_admin(c)==prior and (v['paused'],v['stopped'])==(l['paused'],l['stopped']),'启停状态已更改，请核对')
             require(busy(d) and (not proc or (proc.poll() is None and _owned(c,proc.pid))),'后台已退出，请核对')
+            if info['mode']=='live':
+                require(api_settings.snapshot()['revision']==api['revision'],'API 配置已更改，未允许派发。')
             if guard is not None:guard(c,l)
         control(d,'resume',True,guard=admitted,local_corrections=local_corrections)
         if proc:

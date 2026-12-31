@@ -28,7 +28,7 @@ def setright(db,a,allow):
     with write(db):db.execute('update gate set enabled=?,epoch=epoch+1 where actor=? and enabled<>?',(int(allow),a,int(allow)))
 def describe(db,a):
     return dict(tool=TOOL,question='仅问题本身，1 至 1200 UTF-8 字节。只用来源明确的干净轮次。',enabled=bool(right(db,a)['enabled']),
-        destination='独立计费的外部 DeepSeek。答复交本人 GPT，按普通资料处理。' if env(db)['route']=='live' else '仅本地模拟 DeepSeek，0 外发。答复仅交本人的本地 GPT 替身。',
+        destination='独立计费的 DeepSeek 兼容服务。答复交本人 GPT，按普通资料处理。' if env(db)['route']=='live' else '仅本地模拟 DeepSeek，0 外发。答复仅交本人的本地 GPT 替身。',
         cost='使用 1 工具位，需留一帧和模拟供应。可不使用，不转发任何个人材料。')
 def classify(view):
     if 'heartbeat' in view:

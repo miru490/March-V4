@@ -14,7 +14,7 @@ if RUN != EDITION or _config.get("extension") != EDITION:
 
 GPT_MODEL = _config["options"]["model"]
 DS_MODEL = _config["deepseek_model"]
-if not all(isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", x)
+if not all(isinstance(x, str) and len(x) <= 128 and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:+-]*(?:/[A-Za-z0-9][A-Za-z0-9_.:+-]*)*", x)
            for x in (GPT_MODEL, DS_MODEL)):
     raise ValueError("请检查 config.json 中的模型标识")
 

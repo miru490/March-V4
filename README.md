@@ -28,6 +28,8 @@ python -I -B -S -X utf8 app/window.py --demo
 | [Demo.cmd](Demo.cmd) | 独立演示档 | 使用本地固定回复 |
 | [March.cmd](March.cmd) | 用户选择的独立生活档案和备份目录 | 明确启用派发后可能产生费用 |
 
+打开 **March.cmd**，在左侧 **[模型与 API 配置](docs/api.md)** 中填写密钥、设置 HTTPS 基址、测试连接并选择模型。两条通道单独保存，不必修改源码或环境变量。「测试连接」仅获取模型列表。正式使用前请核对服务地址、计价和授权。
+
 使用正式模式前，阅读 [运行与隐私](docs/operations.md)。正式入口有单独的登记目录、版本号和密钥变量。不要把他人的档案、身份、密钥或历史账本放入这个目录。
 
 ## 能力与边界
@@ -57,7 +59,7 @@ python -I -B -S -X utf8 app/window.py --demo
 
 ```powershell
 python -I -B -S -X utf8 tools/core_manifest.py
-python -I -B -S -X utf8 tests/test_runtime.py
+python -I -B -S -X utf8 -m unittest discover -s tests -v
 ```
 
 如果编辑了 `app/march4` 内的 Python 文件，请先审阅修改，再按 [核心清单维护说明](docs/architecture.md#核心清单) 更新文件摘要。

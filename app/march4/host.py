@@ -697,7 +697,7 @@ class Host:
         packet = {
             "op": op,
             "actor": row["actor"],
-            "model_label": row["model"],
+            "model_label": getattr(self,"active_model",row["model"]),
             "cause": t["cause"],
             "ceiling": t["ceiling"],
             "heartbeat": {"now": _time(now), "my_space": {} if clean or scoped or mask else self._space(row)},

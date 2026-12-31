@@ -1,5 +1,5 @@
 """Single-shot, direct HTTPS. Only the separately spawned live worker reads a secret."""
-import sys,os,json,time,ctypes,subprocess,hashlib,sqlite3
+import sys,os,json,time,subprocess,sqlite3
 from pathlib import Path
 APP=Path(__file__).resolve().parent
 sys.path.insert(0,str(APP))
@@ -8,11 +8,17 @@ from release import EDITION, check_profile, live_registry
 if not __debug__:
     raise RuntimeError('This adapter requires Python without optimization.')
 
-targets={'GPT':('api.openai.com','/v1/responses','MARCH_OPEN_GPT_KEY'),'DS':('api.deepseek.com','/chat/completions','MARCH_OPEN_DS_KEY')}
+import api_settings
+from api_transport import connect, endpoint, route_id
+
+
 def configured(p):
-    api=ctypes.windll.kernel32.GetEnvironmentVariableW
-    api.argtypes=(ctypes.c_wchar_p,ctypes.c_void_p,ctypes.c_ulong);api.restype=ctypes.c_ulong
-    return bool(api(targets[p][2],None,0))
+    try:
+        return api_settings.snapshot()[p]["source"] != "none"
+    except (OSError, ValueError):
+        return False
+
+
 PROOF_EXIT=42
 def _claim(attempt,d,tag,data):
     """Lock this request before validation, once bound to the pending local row."""
@@ -62,7 +68,6 @@ def reservation(c,row):
 def worker(d,tag,*,attempt=None):
     if not __debug__ or not d.is_absolute() or attempt is None or attempt:
         raise PermissionError()
-    import ssl,http.client
     root=live_registry()
     idx=json.loads((root/'current.json').read_bytes())
     prior=json.loads((root/'binding.json').read_bytes())
@@ -94,6 +99,9 @@ def worker(d,tag,*,attempt=None):
         plan=json.loads(row['settings'])
         assert r1.required(plan[row['provider']],row['provider'],data)==row['hold']
         hold=reservation(c,row)
+        current=api_settings.snapshot()
+        if hold.get('route')!=route_id(current,row['provider']):
+            raise PermissionError('API route changed')
         assert hold['deadline']>time.time_ns()//1000000
         assert resources._cycle(plan,time.time())[0]==row['cycle']
         assert authority.refs_ok(c,row['actor'],json.loads(row['refs']))
@@ -105,21 +113,22 @@ def worker(d,tag,*,attempt=None):
             assert c.execute("""select 1 from consult q join gate g on q.actor=g.actor and q.epoch=g.epoch and g.enabled=1
               where req=? and q.status='reserved'""",(row['req'],)).fetchone()
         return row
-    call=authorize();p=call['provider'];validate(p,data)
-    host,path,keyname=targets[p]
-    deadline=reservation(c,call)['deadline']
+    call=authorize();p=call['provider']
+    config=api_settings.snapshot()
+    record=reservation(c,call)
+    if record.get('route')!=route_id(config,p):raise PermissionError()
+    validate(p,data,model=config[p]['model'])
+    base=config[p]['base']
+    host,port,path=endpoint(p,base)
+    deadline=record['deadline']
     def seconds():
         n=(deadline-time.time_ns()//1000000)/1000
         if n<.02:raise TimeoutError()
         return min(n,120)
-    api=os.environ.get(keyname,'')
-    if not api.isascii() or not api or any(z.isspace() for z in api):raise PermissionError()
-    ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT);ctx.minimum_version=ssl.TLSVersion.TLSv1_2;ctx.load_default_certs()
-    assert ctx.verify_mode==ssl.CERT_REQUIRED and ctx.check_hostname and ctx.keylog_filename is None
-    client=http.client.HTTPSConnection(host,443,context=ctx,timeout=seconds())
+    api=api_settings.resolve_key(p,base=base,revision=config['revision'])
+    if not api or not api.isascii() or not api.isprintable() or any(z.isspace() for z in api):raise PermissionError()
+    client=connect(host,port,seconds())
     try:
-        client.auto_open=0;client.connect()
-        assert client.sock.getpeercert() and client.sock.server_hostname==host
         headers={'Authorization':'Bearer '+api,'Connection':'close','Content-Type':'application/json','Accept-Encoding':'identity'}
         if p=='GPT':headers['X-Client-Request-Id']=tag
         authorize();client.sock.settimeout(seconds())
