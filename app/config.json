@@ -1,0 +1,33 @@
+{
+  "automatic_start": false,
+  "clock": "wall",
+  "edition": "March Open A1.1",
+  "extension": "march-open-a1.1",
+  "funding": "shared",
+  "http_cap": 262144,
+  "limits": {
+    "input_bytes": 16384,
+    "output_bytes": 8192,
+    "request_ms": 120000,
+    "steps": 8,
+    "tools": 3,
+    "turn_ms": 600000,
+    "units": 8
+  },
+  "message_cap": 204800,
+  "on_launch": "view_only",
+  "options": {
+    "max_output_tokens": 2048,
+    "model": "gpt-6.3-astra",
+    "reasoning": {
+      "effort": "low"
+    },
+    "store": false,
+    "stream": false
+  },
+  "protocol": "march/2",
+  "switches": {},
+  "version": 8,
+  "version_name": "March Open A1.1",
+  "deepseek_model": "deepseek-flash"
+}
