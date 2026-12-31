@@ -1,7 +1,7 @@
 {
   "automatic_start": false,
   "clock": "wall",
-  "edition": "March Open A1.1",
+  "edition": "March V4 A1.1",
   "extension": "march-open-a1.1",
   "funding": "shared",
   "http_cap": 262144,
@@ -28,6 +28,6 @@
   "protocol": "march/2",
   "switches": {},
   "version": 8,
-  "version_name": "March Open A1.1",
+  "version_name": "March V4 A1.1",
   "deepseek_model": "deepseek-flash"
 }

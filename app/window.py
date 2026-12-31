@@ -41,7 +41,7 @@ class Home:
         if self.folder:require(inspect(self.folder)['mode']==self.mode,'档案命名空间与入口不符')
         self.v={}; self.statevars()
         self._refresh_job=None
-        root.title('三月 Open  ·  A1.1')
+        root.title('March V4  ·  A1.1')
         root.geometry('1020x748');root.minsize(940,690);root.configure(bg=BG)
         root.protocol('WM_DELETE_WINDOW',self.leave)
         left=frame(root,DARK,width=202);left.pack(side='left',fill='y');left.pack_propagate(False)
@@ -147,7 +147,7 @@ class Home:
         label(p,name,14,INK,bold=True,width=10).pack(side='left')
         def choosepath():
             v=filedialog.askdirectory(parent=self.root,title='选择保存位置')
-            if v:self.v[k].set(str(Path(v)/('三月Open生活档案' if k=='path' else '三月Open备份')))
+            if v:self.v[k].set(str(Path(v)/('March V4 生活档案' if k=='path' else 'March V4 备份')))
         choose=btn(p,'选择位置',choosepath,SOFT,SEA);choose.pack(side='right',padx=(8,0))
         en=entry(p,self.v[k]);en.pack(fill='x',expand=True,ipady=7,side='left')
         if self.folder:en.configure(state='readonly');choose.configure(state='disabled')

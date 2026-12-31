@@ -12,7 +12,7 @@ if errorlevel 1 (
 )
 "%EXE%" -I -B -S -X utf8 "%~dp0..\app\window.py" %1
 if errorlevel 1 (
-    echo March Open could not start. Review the error above.
+    echo March V4 could not start. Review the error above.
     pause
     exit /b 1
 )
