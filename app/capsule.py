@@ -37,6 +37,10 @@ def classify(view):
         return 'plain',None
     o=view.get('observation',{});v=o.get('result')
     if not v:return 'private',None
+    if o.get('lookup')=='chat_list' and v.get('kind')=='threads':
+        return 'threads',canonical([item['id'] for item in v['items']])
+    if o.get('lookup') in ('chat_read','chat_find') and v.get('kind')=='messages':
+        return 'conversation',v['thread']
     if o.get('lookup')=='prior_exchange':return 'letter',v.get('delivery')
     if o.get('lookup')=='budget':return 'plain',None
     if o.get('lookup')=='self':return 'identity',None
@@ -106,9 +110,15 @@ def compatible(db,t,letter=None):
       left join inputs04 i on i.req=r.request_id and i.op=r.turn where r.turn=? order by r.step''',(t['op'],)))
     if not rows or any(x[0]!=x[1] or x[2]!=t['actor'] or x[5]!=k+1 for k,x in enumerate(rows)):return False
     if letter is not None:
+        import localmail
         peer=_visitor(db,t['actor'],letter)
+        scope=localmail.thread_for(db,letter)
+        if not scope or scope[0]!=peer:return False
+        topic=scope[1]
         return bool(peer and any(x[3]=='letter' for x in rows) and all(
             x[3] in ('plain','identity') or (x[3]=='index' and x[4]==peer)
+            or (x[3]=='threads' and topic in json.loads(x[4]))
+            or (x[3]=='conversation' and x[4]==topic)
             or (x[3]=='letter' and x[4]==letter) for x in rows))
     return all(x[3]=='plain' for x in rows)
 def reply_hint(db,t):
@@ -117,7 +127,7 @@ def reply_hint(db,t):
     if not any(k=='letter' for k,_ in seen):return ''
     if any(k=='private' for k,_ in seen) or len({ref for k,ref in seen if k=='letter'})>1:
         return '　本轮已混入其他来源，不能提交访客回信。可不回，或自行约 at 并附 next_scope 的 reply 另轮单独处理。'
-    return '　回信须只读目标信及其获准前文；再查其他材料会失去当轮回信资格。'
+    return '　可按原号读信，也可用 chat_read 查看同一对话获准的历史。混读其他私人材料后本轮不能回信。'
 def query_ok(o):
     import letterguard
     return letterguard.sendable(o.get('question')) and set(o)=={'tool','question'} and type(o['question'])==str and bool(o['question'].strip()) and len(o['question'].encode())<=1200
@@ -194,6 +204,8 @@ def permits(db,t,choice):
     acts=choice.get('actions',[])
     if any(a['op']=='next_scope' for a in acts):
         if choice.get('mode')!='at' or sum(a['op']=='next_scope' for a in acts)!=1:return False
+    import dialogue
+    if (choice.get('lookup') in dialogue.NAMES or any(a['op'] in dialogue.OPS for a in acts)) and not dialogue.available(db,t['actor']):return False
     if t['actor']!='A' and any(a['op'] in ('local_reply','ack_letter','letter_interrupt') for a in acts):return False
     if not scope:return True
     if 'my_space' in choice:return False
@@ -211,7 +223,7 @@ def permits(db,t,choice):
     if 'tool' in choice:return scope=='consult' and choice['tool']==TOOL
     if 'lookup' in choice:
         if choice['lookup']=='capabilities':return bool(choice.get('query'))
-        return scope=='reply' and choice['lookup'] in ('inbox','prior_exchange')
+        return scope=='reply' and choice['lookup'] in ('inbox','prior_exchange',*dialogue.NAMES)
     allowed={'next_scope'}
-    if scope=='reply':allowed.update(('ack_letter','local_reply'))
+    if scope=='reply':allowed.update(('ack_letter','local_reply',*dialogue.OPS))
     return all(a['op'] in allowed for a in acts)

@@ -9,8 +9,8 @@ import automata
 import correspond
 import papers
 import tinygraph
-import resources,tempo
-EXTENSIONS=(automata,correspond,papers,tinygraph,resources,tempo)
+import resources,tempo,dialogue
+EXTENSIONS=(automata,correspond,papers,tinygraph,resources,tempo,dialogue)
 PRIVATE_QUERIES={'shelf','records','desk_help'}
 NAMES=tuple(sorted(PRIVATE_QUERIES))+tuple(k for ext in EXTENSIONS for k in ext.NAMES)
 OPS={k:ext for ext in EXTENSIONS for k in ext.OPS}
@@ -187,16 +187,21 @@ def information(db,actor):
       'visible_count':count,'own_records':{'lookup':'records'},'originals_page':{'lookup':'catalog','limit':16},
       'separate':{'lookup':'shelf'},'full_heartbeat':{'op':'project','keys':None}}
 def helpitem(q):
+    if q in dialogue.NAMES:return dialogue.guide()
     if q=='net':return tinygraph.guide()
     if q=='drafts':return papers.guide()
     if q=='contacts':return dict(correspond.guide(),process_grant='仅技术状态。在只查 contacts 的干净轮次可单独 open_process，peer 填所见 name，scope=pending_result，until 填未来整秒，可提前关闭。不授权消息内容。')
     if q=='automation':return automata.helpitem()
     return dict(lookup=q,details={'lookup':'desk_help'},usage='先省略其他字段查看可用条目与示例。')
-def trim(v):
+def trim(v,*,chat=False):
     from march4 import work
     for k in ('work_options','conditions','predicates'):v.pop(k,None)
     if 'next_scope' in v:v['next_scope']['use']='only with mode=at, future personal clock, no private space, limited to the chosen purpose'
     for k in (*BLOCKED,*work.FIELDS):v.get('actions',{}).pop(k,None)
     v['queries']=[s for s in v['queries'] if s not in ('work','sharing')]
-    v['personal']={'lookup':'desk_help','optional':list(NAMES),'not_offered':'条件计划、长期委托、跨人作品授权不接单'}
+    if not chat:
+        v['queries']=[q for q in v['queries'] if q not in dialogue.NAMES]
+    else:
+        v['actions'].update(chat_open=['body','title?'],chat_send=['thread','body','reply_to?'])
+    v['personal']={'lookup':'desk_help','optional':[q for q in NAMES if chat or q not in dialogue.NAMES],'not_offered':'条件计划、长期委托、跨人作品授权不接单'}
     return v

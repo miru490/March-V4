@@ -1,19 +1,21 @@
-"""March · Windows local control surface. Opening the window never creates a profile."""
+"""Windows client. Only explicit demo mode can initialize a profile on launch."""
 import sys,ctypes
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from desk import *
+from chatview import Shell
+from windowgroup import Windows
 import api_settings
 from api_page import PAGE as API_PAGE, ApiPage, source_summary, route_summary
 FONT='Microsoft YaHei UI'
-PAPER='#fffefa';INK='#193c38';SEA='#17685b';DARK='#133f39';BG='#f2f3ec';MUTED='#546a64';LINE='#dde6dd';SOFT='#e4f1e9';WARM='#ffe5ba';RUST='#994627'
+PAPER='#ffffff';INK='#202020';SEA='#202020';DARK='#171717';BG='#f5f5f5';MUTED='#696969';LINE='#dddddd';SOFT='#f2f2f2';WARM='#fff1df';RUST='#994627'
 def frame(p,bg=PAPER,**kw):return tk.Frame(p,bg=bg,**kw)
 def label(p,s,sz=14,color=INK,bg=None,bold=False,**kw):
     return tk.Label(p,text=s,bg=bg or p.cget('bg'),fg=color,font=(FONT,-sz,'bold' if bold else 'normal'),anchor='w',justify='left',bd=0,**kw)
 def btn(p,s,fn,bg=SEA,fg=PAPER,w=0):
-    return tk.Button(p,text=s,command=fn,font=(FONT,-14,'bold'),bg=bg,fg=fg,activebackground='#bee4ce',activeforeground=INK,relief='flat',overrelief='flat',bd=0,highlightthickness=0,padx=15,pady=9,width=w,cursor='hand2')
+    return tk.Button(p,text=s,command=fn,font=(FONT,-14,'bold'),bg=bg,fg=fg,activebackground='#e5e5e5',activeforeground=INK,relief='flat',overrelief='flat',bd=0,highlightthickness=0,padx=15,pady=9,width=w,cursor='hand2')
 def entry(p,var,width=12):
     return tk.Entry(p,textvariable=var,width=width,relief='flat',bg=BG,fg=INK,insertbackground=SEA,font=(FONT,-15),highlightthickness=1,highlightbackground=LINE)
 def box(p,v,s):
@@ -29,7 +31,7 @@ def edits(p,n):
 
 class Home:
     names=['开始','三月','初始信',API_PAGE,'材料与授权','费用与供应','运行与维护','备份与找回','启用确认']
-    def __init__(self,root,sandbox=None):
+    def __init__(self,root,sandbox=None,*,windows=None,thread=None):
         self.root=root;self.lab=sandbox is not None
         self.api_page=None
         if self.lab:self.names=[name for name in self.names if name!=API_PAGE]
@@ -41,38 +43,13 @@ class Home:
         if self.folder:require(inspect(self.folder)['mode']==self.mode,'档案命名空间与入口不符')
         self.v={}; self.statevars()
         self._refresh_job=None
-        root.title('March V4  ·  A1.1')
-        root.geometry('1020x748');root.minsize(940,690);root.configure(bg=BG)
-        root.protocol('WM_DELETE_WINDOW',self.leave)
-        left=frame(root,DARK,width=202);left.pack(side='left',fill='y');left.pack_propagate(False)
-        top=frame(left,DARK);top.pack(fill='x',pady=(20,18),padx=17)
-        moon=tk.Canvas(top,bg=DARK,width=48,height=54,highlightthickness=0);moon.pack(side='left')
-        moon.create_oval(2,9,37,44,fill='#ffe1a7',outline='');moon.create_oval(12,4,44,36,fill=DARK,outline='')
-        moon.create_polygon(32,10,34,17,41,19,34,21,32,28,30,21,23,19,30,17,fill=PAPER)
-        label(top,'三月',24,PAPER,bold=True).pack(side='left')
-        label(top,'V4',13,'#94c9b7').pack(side='left',padx=8,pady=(8,0))
-        for i,k in enumerate(self.names):
-            if i==3 or k=='启用确认':frame(left,'#336158',height=1).pack(fill='x',padx=20,pady=9)
-            bt=btn(left,k,lambda t=k:self.go(t),DARK,'#d1e5dc')
-            bt.configure(anchor='w',padx=17,pady=11 if self.lab else 9)
-            bt.pack(fill='x',padx=12,pady=1);self.nav[k]=bt
-        self.stopbtn=btn(left,'立即停派',self.pause,'#f8d3ba','#733a26')
-        self.stopbtn.pack(side='bottom',fill='x',padx=15,pady=(4,18))
-        self.brand=label(left,'',13,'#c8e6d9',wraplength=164);self.brand.pack(side='bottom',fill='x',padx=20,pady=9)
-        area=frame(root,BG);area.pack(fill='both',expand=True,padx=24,pady=19)
-        hdr=frame(area,BG);hdr.pack(fill='x',pady=(0,14))
-        self.title=label(hdr,'',24,INK,bold=True);self.title.pack(side='left')
-        self.chat_button=btn(hdr,'打开私聊',lambda:self.go('三月'),SOFT,SEA)
-        self.tag=label(hdr,'',13,SEA,bold=True,padx=10,pady=6);self.tag.pack(side='right')
-        self.message=label(area,'',13,RUST,wraplength=705)
-        self.message.pack(side='bottom',fill='x',pady=(6,0))
-        self.sheet=frame(area,PAPER,highlightthickness=1,highlightbackground=LINE)
-        self.sheet.pack(fill='both',expand=True)
-        self.body=frame(self.sheet);self.body.pack(fill='both',expand=True,padx=23,pady=16)
-        self.go('运行与维护' if self.folder else '备份与找回' if creation_status(self.base)!='尚未启用' else '开始')
-        if self.lab and self.folder and readlife_from(self.folder)['stopped']:
-            self.notify('离线演示使用固定回复。点击「启动演示」，再打开私聊。')
+        self.windows=windows or Windows(root,sandbox)
+        self.shell=Shell(self,thread)
+        self.go('三月' if self.folder else '备份与找回' if creation_status(self.base)!='尚未启用' else '开始')
         self.every()
+        self.windows.items.append(self)
+    def _chat_allowed(self):
+        return config(self.folder)['chat']
     def statevars(self):
         s=self.s
         def field(k,value,b=False):self.v[k]=tk.BooleanVar(master=self.root,value=value) if b else tk.StringVar(master=self.root,value=str(value))
@@ -86,7 +63,7 @@ class Home:
                 field(p+k,s[p][k] if k!='limit' or s[p][k] else '')
         for key in ['cycle','utc']:field(key,s[key])
         field('confirm','')
-    def notify(self,s):self.message.configure(text=s)
+    def notify(self,s):self.shell.notice(s)
     def read_inputs(self,page=None):
         # Read only the intended change. A half-typed price cannot block a withdrawal.
         s=json.loads(canonical(self.s))
@@ -116,30 +93,25 @@ class Home:
         self.s=config(self.folder);self.statevars()
         self.go(self.selected)
         self.notify('已载入最新设置。未发布的信件草稿仍保留，请重新核对授权。')
-    def go(self,name,*,force=False):
-        if name not in self.names:return
-        if self.api_page is not None:
-            if name==API_PAGE and not force:return
-            if not force and self.api_page.dirty() and not messagebox.askyesno(
-                    '离开模型配置','离开会清空两条通道尚未保存的输入。仍要离开？',parent=self.root,default='no'):
-                return
-            self.api_page.close()
-            self.api_page=None
-        if self.selected=='初始信':self.letter_text=self.memo.get('1.0','end-1c')
-        if self.selected=='三月' and getattr(self,'edit',None) and self.edit.winfo_exists():self.chat_text=self.edit.get('1.0','end-1c')
-        self.selected=name;self.notify('')
-        for t,x in self.nav.items():x.configure(bg=SEA if name==t else DARK,fg=PAPER if name==t else '#cde5da')
-        for w in self.body.winfo_children():w.destroy()
-        self.title.configure(text=name)
-        if self.folder and name=='运行与维护':self.chat_button.pack(side='right',padx=10)
-        else:self.chat_button.pack_forget()
+    def can_leave_api(self):
+        return self.api_page is None or not self.api_page.dirty() or messagebox.askyesno(
+            '离开模型配置','离开会清空两条通道尚未保存的输入。仍要离开？',parent=self.root,default='no')
+    def go(self,name,*,force=False,thread=None,create=False):
+        if name not in self.names:return False
+        if not force and self.api_page is not None:
+            if name==API_PAGE or not self.can_leave_api():return False
+        if create:
+            if name!='三月' or not self.folder:return False
+            thread=localmail.create_thread(self.folder)
+        self.shell.go(name,thread=thread)
+        return True
+    def show_settings(self,name):
         if name==API_PAGE:
             self.api_page=ApiPage(self,sys.modules[__name__])
         else:
-            pages={'开始':self.start,'三月':self.chat,'初始信':self.letter,'材料与授权':self.material,
+            pages={'开始':self.start,'初始信':self.letter,'材料与授权':self.material,
                    '费用与供应':self.money,'运行与维护':self.ops,'备份与找回':self.recovery,'启用确认':self.review}
             pages[name]()
-        self.update_ui()
     def footer(self):
         f=frame(self.body);f.pack(side='bottom',fill='x',pady=(9,0));return f
     def pathrow(self,k,name):
@@ -156,14 +128,15 @@ class Home:
         banner=frame(p,SOFT);banner.pack(fill='x',pady=(0,10))
         top=label(banner,'同一份生活，两份独立的时间' if self.folder else '先准备，不会自动唤醒',20,INK,bold=True)
         top.pack(fill='x',padx=17,pady=(14,5))
-        label(banner,'日常私聊只给 A。B 可以独立阅读、试算、安排自己的时间，也可以停下来。',14,SEA,wraplength=638).pack(fill='x',padx=17,pady=(0,15))
+        label(banner,'你和三月 A 都可以发起对话、回看记录。B 有自己的空间和日程，不接收私聊。',14,SEA,wraplength=638).pack(fill='x',padx=17,pady=(0,15))
         para(p,'档案与备份',16,INK,True)
         self.pathrow('path','生活档案');self.pathrow('backup','独立备份')
         para(p,'选一个新目录，勿放在程序目录中。已有档案请从「备份与找回」进入。',13)
         line(p)
-        para(p,'关闭聊天窗口以后',16,INK,True)
+        para(p,'关闭最后一个窗口以后',16,INK,True)
         r=frame(p);r.pack(fill='x')
-        for k,word in [('停派','暂停新派发'),('继续','允许后台按个人时钟继续，可能计费')]:
+        for k,word in [('停派','停止演示后台' if self.lab else '暂停新派发'),
+                       ('继续','允许离线演示继续' if self.lab else '允许后台按个人时钟继续，可能计费')]:
             tk.Radiobutton(r,text=word,tristatevalue='none',value=k,variable=self.v['background'],font=(FONT,-14),bg=PAPER,fg=INK).pack(side='left',padx=(0,15))
         para(p,'电脑休眠或服务关闭时不派发。再次启动按原账处理过期时点，不补造经历。',13)
         line(p)
@@ -224,8 +197,8 @@ class Home:
         para(p,'只确定外部处理范围。是否查阅、怎样安排时间和保留什么，由三月自己决定。',14)
         line(p)
         para(p,'日常会话',15,INK,True)
-        box(p,self.v['chat'],'允许 A 的 GPT 处理发给「三月」的本机私聊并回信').pack(anchor='w')
-        para(p,'B 不接收日常私聊。撤回后旧信保留在访客窗口，不会重新投递。',13)
+        box(p,self.v['chat'],'允许 A 的主模型查阅已授权的私聊记录、回复或主动发起对话').pack(anchor='w')
+        para(p,'B 不接收私聊。尚未发送的草稿仅在当前窗口可见。撤回授权后保留本机记录，不重发旧信。',13)
         line(p)
         para(p,'《写给三月的信》',15,INK,True)
         row=frame(p);row.pack(fill='x')
@@ -257,7 +230,7 @@ class Home:
             label(inner,desc,12).pack(anchor='w',pady=3)
             label(row,self.s[k]['currency'],14,INK,width=6).pack(side='right',padx=(0,12))
             entry(row,self.v[k+'limit'],14).pack(side='right',ipady=6)
-        para(p,'每笔按完整请求和输出上限自动预留，回执到达后按用量估算。未知费用保留占用，实付以供应商账单为准。',13,pad=9)
+        para(p,'本页在离线演示中仅模拟计量，不会产生实际费用。' if self.lab else '每笔按完整请求和输出上限自动预留，回执到达后按用量估算。未知费用保留占用，实付以供应商账单为准。',13,pad=9)
         self.tariffs=btn(p,'查看计价依据与通道参数',self.tariff_view,SOFT,SEA)
         self.tariffs.pack(anchor='w',pady=5)
         box(p,self.v['prices_confirmed'],'我已核对计价依据，同意在上述总额和服务范围内使用').pack(anchor='w',pady=8)
@@ -313,7 +286,7 @@ class Home:
         para(p,'初始信处理    '+('、'.join(a for a in 'AB' if v['letter'+a].get()) or '未授权')+'    随附读物    '+('允许按需处理' if v['library'].get() else '未授权'),13)
         para(p,('每日' if v['cycle'].get()=='day' else '每月')+'上限    GPT '+(v['GPTlimit'].get().strip() or '未填')+' USD     DeepSeek '+(v['DSlimit'].get().strip() or '0')+' CNY',15,INK,True)
         para(p,'关窗后 '+(v['background'].get() or '未选择')+'。DeepSeek 额度大于零时允许双方自主咨询。',13)
-        para(p,'确认只建档。还需在运行页明确继续，之后可能付费。可随时点左下角立即停派。',13,RUST)
+        para(p,'确认后建立独立的离线演示档，不连接外部服务。' if self.lab else '确认只建档。还需在运行页明确继续，之后可能付费。可在设置页或聊天菜单立即停派。',13,RUST)
         box(p,v['accepted'],'我确认档案位置、首次机会、资料范围、服务地址、费用和关窗选择').pack(anchor='w',pady=5)
         expected='合成验收' if self.lab else '启用正式生活'
         para(p,'输入「'+expected+'」后才能建立，离开本页可返回修改。',13)
@@ -331,27 +304,9 @@ class Home:
         validate(s)
         self.folder=activate(self.base,self.v['path'].get(),self.v['backup'].get(),s,mode=self.mode,confirmed=self.v['confirm'].get(),body=self.letter_text,order=('B','A'))
         self.letter_text='';self.s=config(self.folder);self.statevars();self.go('运行与维护')
-    def chat(self):
-        p=self.body;self.hist=None
-        para(p,'日常私聊只给 A。'+('离线演示使用固定回复，不连接模型服务。' if self.lab else '获准后由 A 的 GPT 处理，不交给 DeepSeek。'),14,SEA,True)
-        if not self.folder:para(p,'尚未建档。这里不会替你填写内容。');return
-        f=self.footer()
-        self.submit=btn(f,'投递给三月',self.send);self.submit.pack(side='right')
-        btn(f,'取消',lambda:self.edit.delete('1.0','end'),BG,INK).pack(side='right',padx=8)
-        label(f,'多行文字 · 2000 字 / 6000 UTF-8 字节',12,MUTED).pack(side='left')
-        self.edit=edits(p,4);self.edit.pack(side='bottom',fill='x',pady=7);self.edit.insert('1.0',self.chat_text)
-        self.transcript=edits(p,8);self.transcript.configure(bg=PAPER)
-        self.transcript.pack(fill='both',expand=True)
-        for tag,kw in [('me',dict(justify='right',foreground=SEA,spacing1=16)),('them',dict(justify='left',foreground=INK,spacing1=16)),('time',dict(justify='right',font=(FONT,-12),foreground=MUTED))]:
-            self.transcript.tag_configure(tag,**kw)
+    def chat(self):self.go('三月')
     def send(self):
-        value=self.edit.get('1.0','end-1c')
-        if not value.strip():return
-        localmail.post(self.folder,'A',value)
-        self.edit.delete('1.0','end');self.chat_text=''
-        self.notify('已入箱。请到「运行与维护」启动演示。' if self.lab and not busy(self.folder)
-                    else '已入箱。来信本身不会开启服务或强制打断。')
-        self.update_ui()
+        if self.shell.chat:self.shell.chat.send()
     def pause(self):
         if self.folder:
             control(self.folder,'pause');self.notify('暂停已持久登记，在途原号仍会核账。');self.update_ui()
@@ -385,7 +340,7 @@ class Home:
             resume(self.folder,api_revision=state['revision'])
         else:
             resume(self.folder)
-        self.notify('已登记允许派发。没有机会时保持安静。');self.update_ui()
+        self.notify('离线演示已启动。可在私聊里试发一条消息。' if self.lab else '已登记允许派发。没有机会时保持安静。');self.update_ui()
     def pending(self):
         with closing(open_existing(self.folder/'working.db',readonly=True)) as c:
             rows=allrows(c,"select * from calls05 where hold>0 or stage in ('rejected','blocked','unknown','sent','answered') order by stamp desc")
@@ -454,35 +409,17 @@ class Home:
             self.folder=recover_latest(self.base,Path(snap));self.s=config(self.folder);self.statevars();self.go('运行与维护')
         btn(row,'原目录丢失时找回',lost,SOFT,SEA).pack(side='left')
     def update_ui(self):
+        v=None
         mode='离线演示 · 禁网' if self.lab else '正式档案' if self.folder else '本机准备'
         if self.folder:
             v=panel(self.folder)
             status='停止中' if v['stopped'] and v['active'] else '已停止' if v['stopped'] else '已停派' if v['paused'] else '运行中' if v['active'] else '未运行'
         else:status=creation_status(self.base)
-        self.tag.configure(text=mode+'   /   '+status,bg=SOFT if self.lab or not self.folder else WARM)
-        self.brand.configure(text='离线演示 · 不付费' if self.lab else '正式运行可能计费' if self.folder else '尚未建立正式身份')
-        self.stopbtn.configure(state='normal' if self.folder else 'disabled')
-        if not self.folder:return
         if self.api_page is not None:
-            blocked=bool(v['active'] or not v['stopped'])
+            blocked=bool(self.folder and (v['active'] or not v['stopped']))
             if self.api_page.blocked!=blocked:self.api_page.set_blocked(blocked)
-        if self.selected=='三月':
-            messages=localmail.chat(self.folder,'A',with_status=True)
-            if messages!=self.hist:
-                if messages and messages[-1]['delivered'] and self.message.cget('text').startswith('已入箱。'):
-                    self.notify('')
-                w=self.transcript
-                scroll=w.yview()
-                follow=not self.hist or not scroll or scroll[1]>.985 or len(messages)>len(self.hist)
-                self.hist=messages
-                w.configure(state='normal');w.delete('1.0','end')
-                if not messages:w.insert('end','这里尚无私聊。\n未获新信提醒时，入箱不会自动产生下一次机会。')
-                for x in messages:
-                    w.insert('end',x['text']+'\n','me');w.insert('end',human(x['at'])+'   '+x['progress']+'\n','time')
-                    if x['reply']:w.insert('end','三月    '+x['reply']+'\n','them')
-                w.configure(state='disabled')
-                if follow:w.see('end')
-                else:w.yview_moveto(scroll[0])
+        self.shell.status(v,mode,status)
+        if not self.folder:return
         if self.selected=='运行与维护':
             self.runbtn.configure(state='disabled' if v['active'] and v['stopped'] else 'normal')
             if self.lab:
@@ -502,26 +439,34 @@ class Home:
             '归档最近记录   '+(v['archive_log'][0]['issue'] if v['archive_log'] else '正常'),'未决 '+str(len(v['pending']))+'    '+('、'.join(x['provider']+' '+x['reason'] for x in v['circuits']) or '未检测到通道停发')]
             self.info.configure(text='\n'.join(txt))
     def every(self):
+        self._refresh_job=None
+        if self.shell.closed:return
         try:self.update_ui()
         except (OSError,sqlite3.Error,ValueError,Denied,Conflict):
-            self.tag.configure(text='档案暂不可用',bg=WARM)
-            self.notify('档案当前不可用，请检查原位置或只读找回。')
-        finally:self._refresh_job=self.root.after(550,self.every)
+            self.tag.configure(text='档案暂不可用',fg=RUST)
+            if self.api_page is not None:self.api_page.set_blocked(True)
+            if self.shell.chat:self.shell.chat.unavailable()
+            else:self.notify('档案当前不可用，请检查原位置或只读找回。')
+        finally:
+            if not self.shell.closed:self._refresh_job=self.root.after(550,self.every)
     def leave(self):
-        if self.folder and not config(self.folder)['background'] and not readlife_from(self.folder)['stopped']:
-            control(self.folder,'stop' if self.lab else 'pause')
-        if self.api_page is not None:self.api_page.close()
+        if self.can_leave_api():self.windows.close(self)
+    def release_ui(self):
         if self._refresh_job is not None:
             self.root.after_cancel(self._refresh_job)
             self._refresh_job=None
-        self.root.destroy()
+        if self.api_page is not None:
+            self.api_page.close()
+            self.api_page=None
+        self.shell.close()
 def gui(sandbox=None):
     ctypes.windll.shcore.SetProcessDpiAwareness(1)
     root=tk.Tk()
+    root.withdraw()
     def problem(kind,exc,tb):
-        messagebox.showerror('操作未完成',str(exc) if kind in (ValueError,Denied,Conflict) else '请核实路径与服务状态。'+kind.__name__,parent=root)
+        messagebox.showerror('操作未完成',str(exc) if kind in (ValueError,Denied,Conflict) else '请核实路径与服务状态。'+kind.__name__,parent=root.focus_displayof() or root)
     root.report_callback_exception=problem
-    Home(root,sandbox)
+    Windows(root,sandbox,owned=True).open()
     root.mainloop()
 def prepare_demo():
     from release import demo_home

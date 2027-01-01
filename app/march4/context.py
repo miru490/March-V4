@@ -44,7 +44,7 @@ def select(host, turn, query, limits, step):
     clean = inbox.recovering(db, turn)
     if clean and name not in inbox.CLEAN_READS:
         raise Unavailable("fresh inbox context")
-    import personal,authority
+    import personal,authority,dialogue
     if name in personal.NAMES:return personal.read(host,turn,query)
     if name in ('work','sharing'):raise Unavailable('not offered')
     if name=='repair' and not authority.space_valid(db,actor):return personal.information(db,actor)
@@ -84,6 +84,7 @@ def select(host, turn, query, limits, step):
         if "query" in query:
             target = query["query"]
             if actor!='A' and target=='prior_exchange':raise Unavailable()
+            if target in dialogue.NAMES and not dialogue.available(db,actor):raise Unavailable()
             if clean and target not in inbox.CLEAN_READS:
                 raise Unavailable("fresh inbox context")
             if target in ('work','sharing'):raise Unavailable('not offered')
@@ -136,7 +137,7 @@ def select(host, turn, query, limits, step):
             if actor=="A":result["inbox_options"]["visitor_only"]={"lookup":"inbox","directory":1,"visitor_only":True,"cursor":"optional. Omit on first page, copy next on later pages."}
             if actor=="A":result["reply_context"]={"lookup":"prior_exchange","delivery":"current addressed letter after read, only last permitted exchange"}
         result["opportunity"]=authority.reminder(host,actor,turn)
-        if not clean:personal.trim(result)
+        if not clean:personal.trim(result,chat=dialogue.available(db,actor))
         result = directory.trim_programs(result, limits.input_bytes)
         if clean:
             # A constant, optional help item. No new lookup and no hidden-state signal.

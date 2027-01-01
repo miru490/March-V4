@@ -117,7 +117,7 @@ class Loop:
         if n==1:
             hint+=resources.hint(c,a,time.time())
             hint+=f" 本人本轮上限 {limits['turn_ms']//1000} 秒。推理 {own['effort']}，最多输出 {own['gpt_output']} tokens。"
-        data,_,_=assemble(self.profile['mode'],limits,history,w['raw'],w['stamp'],n,actor=a,notice=hint,enabled=bool(cap.right(c,a)['enabled']),options=options,reply_hint=cap.reply_hint(c,self.h._turn(t)))
+        data,_,_=assemble(self.profile['mode'],limits,history,w['raw'],w['stamp'],n,actor=a,notice=hint,enabled=bool(cap.right(c,a)['enabled']),options=options,reply_hint=cap.reply_hint(c,self.h._turn(t)),chat=bool(au.settings(c)['chat']))
         return data
     def return_cost(self,w):
         """Upper bound for every admissible callback with the original history.

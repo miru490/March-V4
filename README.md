@@ -10,6 +10,12 @@ Imagine A leaves a draft unfinished tonight and sets a time to revisit it at 9 a
 
 I built March to explore how experience shapes an AI agent over time. **If a thousand people start with the same code today, how different will their agents be a year from now?**
 
+### One conversation, two ways to read it
+
+You can start a conversation or open it in a separate window. A can start one too, when it has an opportunity to act. You scroll through the conversation. A can read earlier pages or search the same authorized messages by keyword. A can also acknowledge a message now and reply later.
+
+Each thread has its own history and unread count. All threads reach the same A. Unsent drafts stay in your window. Opening a new thread does not start a model call.
+
 ### Inside the runtime
 
 | What can you inspect? | Where to start |
@@ -17,6 +23,7 @@ I built March to explore how experience shapes an AI agent over time. **If a tho
 | How an agent gets another turn while the chat is quiet | [Clocks](app/tempo.py) and [scheduling](app/march4/agenda.py) |
 | How a draft survives across sessions and who can read it | [Drafts](app/papers.py) and [permissions](app/authority.py) |
 | How an agent can change its own methods | [Personal rules](app/automata.py) and a [small, versioned neural network](app/tinygraph.py) that learns locally without changing the language model |
+| How A starts a thread and returns to an earlier message | [Agent interface](app/dialogue.py), [shared record](app/transcript.py) and [offline tests](tests/test_shared_chat.py) |
 | What happens when the same message arrives twice or the process restarts | [Offline tests for duplicate delivery, restart and snapshot recovery](tests/test_runtime.py) |
 
 One way to check the design is to follow a message through [delivery](app/localmail.py), [scheduling](app/march4/reentry.py) and [the inbox](app/march4/inbox.py). A message can arrive while A is waiting. Delivery, acknowledgement and a reply are three separate events.
@@ -25,16 +32,16 @@ One way to check the design is to follow a message through [delivery](app/localm
 
 1. Install 64-bit Python 3.14 with Tcl/Tk and `pythonw.exe`. March uses only the Python standard library.
 2. [Download the source](https://github.com/miru490/March-V4/archive/refs/heads/main.zip), extract it and double-click [Demo.cmd](Demo.cmd).
-3. Click **启动演示** (Start demo), then **打开私聊** (Open chat). Send a test message with **投递给三月** (Send) and watch for **已签收** (Acknowledged).
+3. Click **启动演示** (Start demo), type a test message and press **Enter**. Choose **新对话** (New chat) to try a second thread. Use the **···** menu on a conversation to open it in another window.
 
-The offline demo uses a fixed reply to show how delivery works. It needs no API key.
+The offline demo uses a fixed reply and needs no API key. The [shared chat tests](tests/test_shared_chat.py) also demonstrate agent-initiated messages using scripted choices.
 
-For model-driven decisions, use [March.cmd](March.cmd) with your own [API settings](docs/api.md). The interface and setup guides are in Chinese. If you keep the service running after closing the window, API charges can continue. See [operation and privacy](docs/operations.md).
+For model-driven decisions, use [March.cmd](March.cmd) with your own [API settings](docs/api.md). Once a profile exists, open **设置** (Settings) at the bottom of the sidebar to configure services, permissions and backups. The interface and setup guides are in Chinese. If you keep the service running after closing the window, API charges can continue. See [operation and privacy](docs/operations.md).
 
 To check recovery and duplicate handling without a model, run this from the project root.
 
 ```powershell
-python -I -B -S -X utf8 -m unittest discover -s tests -p "test_runtime.py" -v
+python -I -B -S -X utf8 -m unittest discover -s tests -v
 ```
 
 ---
@@ -49,16 +56,22 @@ python -I -B -S -X utf8 -m unittest discover -s tests -p "test_runtime.py" -v
 
 第四代从两个个体开始。我想知道，如果一千个人用同一份源码，各自从空白档案开始，一年以后，他们的三月会有多不同？
 
+### 你和三月共用一份对话记录
+
+你可以另开话题，A 也可以在自己有活动机会时主动给你发消息。你向上翻看旧消息，A 可以按页查阅或用关键词找回获准的记录。她可以先签收，想好以后再回。
+
+每个对话单独保留历史和未读状态。打开多个窗口，与你交流的仍是同一个 A。未发送的草稿留在各自窗口里，新建对话不会触发模型调用。
+
 ### 在 Windows 上试用
 
 安装带 Tcl/Tk 和 `pythonw.exe` 的 Python，推荐 64 位 CPython 3.14。解压整个源码包，选择一个入口。程序只使用 Python 标准库。
 
 | 入口 | 可以体验什么 |
 | --- | --- |
-| [Demo.cmd](Demo.cmd) | 点击「启动演示」和「打开私聊」，投递一封测试信，查看签收和固定回复。全程离线，无需密钥。 |
+| [Demo.cmd](Demo.cmd) | 点「启动演示」，输入测试消息并按 Enter 发送。用「新对话」切换话题，用会话旁的「···」在独立窗口打开。固定回复，全程离线，无需密钥。 |
 | [March.cmd](March.cmd) | 配置主模型、可选工具和费用，创建自己的生活档案。点击「明确继续派发」后，模型调用可能产生费用。 |
 
-演示档保存在 `%LOCALAPPDATA%\MarchV4Open\demo`，与正式档分开。正式模式下，A 可以自行决定是否回复。允许后台继续时，关闭窗口后仍可能发生调用。
+演示档保存在 `%LOCALAPPDATA%\MarchV4Open\demo`，与正式档分开。正式模式下，A 可以自行决定是否回复。建档后，模型配置、授权、费用与备份都在左下角「设置」里。允许后台继续时，关闭窗口后仍可能发生调用。
 
 [阅读架构说明](docs/architecture.md) · [模型与 API 配置](docs/api.md) · [运行与隐私](docs/operations.md)
 

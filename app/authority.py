@@ -94,7 +94,13 @@ def _tool_ok(c,a,external,epoch,token):
         (a,q['op'],q['step']+1)).fetchone()
     return bool(delivered and ['tool',external,epoch,token] in json.loads(delivered[0]))
 def refs_ok(c,a,refs):
+    refs=tuple(refs)
+    dialogs=[item for item in refs if item[0]=='dialogue']
+    if dialogs:
+        from transcript import valid_refs
+        if not valid_refs(c,a,dialogs):return False
     for kind,k,v,token in refs:
+        if kind=='dialogue':continue
         if kind not in ('material','tool','chat','previous'):
             import personal
             if not personal.check_ref(c,a,kind,k,v,token):return False
@@ -118,9 +124,53 @@ def objvalid(c,a,k):
 def space_valid(c,a):return objvalid(c,a,'@space')
 def reduced(c,a):
     return any(not refs_ok(c,a,json.loads(z[0])) for z in c.execute("select refs from derived05 where actor=?",(a,)))
+def _visible_in_turn(db, reader, key):
+    """Scope visitor reads to the turn, independent of any selected UI window.
+
+    The wake queue is deliberately not filtered here. Other conversations
+    keep their original reminder rights and can start separate turns.
+    """
+    import localmail
+    if reader != 'A':
+        return 0
+    turn = db.execute("""SELECT t.op, i.delivery FROM host_turn t
+        LEFT JOIN desk_in i ON i.delivery=t.delivery AND i.actor=t.actor
+        WHERE t.actor=? AND t.phase IN ('reserved','unknown')
+        ORDER BY t.rowid DESC LIMIT 1""",(reader,)).fetchone()
+    if turn is None:
+        return 1
+    anchor = turn[1]
+    if not anchor:
+        # Reading an existing chat through the shared client pins the mailbox
+        # to the same thread, regardless of which window the visitor selects.
+        selected = db.execute("select ref from inputs04 where op=? and kind='conversation' limit 1",
+                              (turn[0],)).fetchone()
+        if selected:
+            target=localmail.thread_for(db,key)
+            return int(bool(target) and target[1]==selected[0])
+    if not anchor:
+        # An independent clock may start without a visitor notification.
+        # Once any original has been read, keep its conversation for this turn.
+        first = db.execute("""SELECT i.delivery FROM inputs04 r JOIN desk_in i
+               ON i.delivery=r.ref AND i.actor=r.actor WHERE r.op=? AND r.actor=?
+               AND r.kind='letter' ORDER BY r.rowid LIMIT 1""",(turn[0],reader)).fetchone()
+        if not first:
+            first = db.execute("""SELECT e.id FROM main.evt_readable e JOIN desk_in i
+                ON e.id=i.delivery AND e.reader=i.actor JOIN desk_peer p ON p.id=i.peer AND p.live=1
+                WHERE e.owner='' AND e.reader=? AND i.allowed=1 AND i.ack IS NULL
+                ORDER BY e.seq LIMIT 1""",(reader,)).fetchone()
+        anchor = first[0] if first else None
+    return int(bool(anchor) and localmail.same_thread(db,anchor,key))
+
+
 def filter_views(c):
+    c.create_function('visible_in_turn',2,lambda actor,k:_visible_in_turn(c,actor,k))
     for name in ('evt_pending','evt_readable'):
-        c.execute("CREATE TEMP VIEW IF NOT EXISTS "+name+" AS SELECT * FROM main."+name+" q WHERE owner<>'' OR ((SELECT json_extract(settings,'$.chat') FROM life)=1 AND EXISTS (select 1 from desk_in i where i.delivery=q.id and i.actor='A' and i.allowed=1))")
+        scope = ' AND visible_in_turn(q.reader,q.id)' if name=='evt_readable' else ''
+        c.execute(f"""CREATE TEMP VIEW IF NOT EXISTS {name} AS SELECT * FROM main.{name} q
+            WHERE q.owner<>'' OR ((SELECT json_extract(settings,'$.chat') FROM life)=1
+              AND EXISTS (SELECT 1 FROM desk_in i WHERE i.delivery=q.id AND i.actor='A' AND i.allowed=1)
+              {scope})""")
     c.create_function("safe_obj",2,lambda a,k:int(objvalid(c,a,k)))
     c.execute('''create temp view if not exists hr_versions as
     select h.* from main.hr_versions h where
